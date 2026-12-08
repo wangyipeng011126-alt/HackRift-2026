@@ -1,0 +1,14 @@
+# API keys and secrets
+.streamlit/secrets.toml
+.env
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Temporary files
+*.mp4
+*.wav
+*.mp3
+.DS_Store
