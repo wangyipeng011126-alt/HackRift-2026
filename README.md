@@ -1,28 +1,34 @@
-# Echoes — AI Memory Companion (DeepSeek + Runway)
+# Echoes — AI Memory Companion
 
-Echoes is an AI-powered memory companion built with Streamlit. It helps families preserve meaningful memories by combining old photographs, personal voice recordings, AI-generated stories and cinematic videos.
+Echoes is an AI-powered memory companion built with Python and Streamlit. It helps families preserve meaningful memories by combining old photographs, personal voice recordings, AI-generated stories and cinematic videos.
 
-The application allows users to:
+The goal of Echoes is to make it easier for families to capture, document and revisit personal memories through an interactive experience.
 
-1. Upload an old family photograph.
-2. Use DeepSeek Flash vision to generate one gentle, open-ended memory question.
-3. Record a spoken response using the browser microphone.
-4. Transcribe the recording using DeepSeek Speech-to-Text (ASR).
-5. Create a lightly edited first-person story while preserving the original meaning and voice.
-6. Use Runway AI to transform the uploaded photograph into a short cinematic video.
-7. Use the person's original voice recording as narration for the generated video.
+## Features
+
+1. **Photograph Upload:** Upload an old family photograph in JPG or PNG format.
+2. **AI Memory Questions:** Use DeepSeek Flash to analyse the photograph and generate one gentle, open-ended question.
+3. **Voice Recording:** Record a personal memory using the browser microphone.
+4. **Speech-to-Text:** Convert the spoken recording into text using DeepSeek ASR.
+5. **AI Story Generation:** Transform the transcript into a lightly edited first-person memory while preserving the speaker's original meaning and details.
+6. **Cinematic Video Generation:** Use BytePlus Seedance 2.5 to transform the uploaded photograph into a short cinematic video.
+7. **Original Voice Narration:** Combine the generated video with the person's original voice recording using FFmpeg.
+8. **Memory Presentation:** Bring together the original photograph, written story, voice recording and generated video on one memory page.
 
 ## 1. Requirements
 
 - Python 3.10 or newer
 - A DeepSeek API account and API key: https://platform.deepseek.com/
-- A Runway API account and API key: https://runwayml.com/
+- A BytePlus ModelArk account and API key: https://www.byteplus.com/
+- Access to the Seedance 2.5 model and sufficient generation credits
 - A modern browser that supports microphone access
 - VS Code or Cursor
 
 ## 2. Open the project in VS Code
 
-Extract the ZIP, open the `echoes_memory_companion` folder in VS Code, then choose **Terminal → New Terminal**.
+1. Extract the project ZIP file.
+2. Open the `echoes_memory_companion` folder in VS Code.
+3. Choose **Terminal → New Terminal**.
 
 ## 3. Create a virtual environment
 
@@ -33,104 +39,119 @@ py -m venv .venv
 .venv\Scripts\Activate.ps1
 ```
 
-If PowerShell blocks activation, use Command Prompt instead:
+If PowerShell blocks activation, use Command Prompt:
 
 ```cmd
 py -m venv .venv
 .venv\Scripts\activate.bat
 ```
 
-Then install the libraries:
+Install the required libraries:
 
 ```bash
 python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-Required libraries:
+### Required libraries
 
 - Streamlit
 - OpenAI Python SDK
-- Pillow
 - Requests
-- RunwayML Python SDK
 - imageio-ffmpeg
+- BytePlus ModelArk Python SDK (`arkruntime`)
 
-## 4. Get and save your API keys
+## 4. Configure your API keys
+
+Echoes uses two external AI services.
 
 ### DeepSeek API key
 
-1. Visit https://platform.deepseek.com/ and sign in.
-2. Open the API Keys section and create a key.
-3. Add API balance if required. Check current pricing: https://api-docs.deepseek.com/quick_start/pricing/
+1. Visit https://platform.deepseek.com/
+2. Sign in to your account.
+3. Open the API Keys section.
+4. Generate an API key.
+5. Add API balance if required.
 
-### Runway API key
+DeepSeek is used for photograph questions, speech transcription and story generation.
 
-1. Visit https://runwayml.com/ and sign in.
-2. Access the Runway developer platform.
+### BytePlus ModelArk API key
+
+1. Visit https://www.byteplus.com/
+2. Access the ModelArk platform.
 3. Create an API key.
-4. Ensure your account has sufficient credits for video generation.
+4. Ensure Seedance 2.5 is available for your account.
+5. Check that you have sufficient credits or an applicable resource package.
+
+BytePlus ModelArk is used for cinematic image-to-video generation.
 
 ### Save your API keys
 
-1. Open the `.streamlit` folder in your project.
-2. Copy `secrets.toml.example` and rename the copy to `secrets.toml`.
-3. Add both API keys:
+1. Create a `.streamlit` folder in your project if it does not already exist.
+2. Create a file named `secrets.toml` inside that folder.
+3. Add your API keys:
 
 ```toml
-DEEPSEEK_API_KEY = "paste-your-deepseek-key-here"
-RUNWAY_API_KEY = "paste-your-runway-key-here"
+DEEPSEEK_API_KEY = "your-deepseek-api-key"
+ARK_API_KEY = "your-byteplus-ark-api-key"
 ```
 
-Do not paste your keys into `app.py`, upload them to GitHub, or share them in chat. Ensure `.gitignore` excludes `secrets.toml`.
+Do not paste API keys into `app.py`, upload them to GitHub or share them publicly.
+
+Make sure `.streamlit/secrets.toml` is included in `.gitignore`.
 
 ## 5. Run the application
 
-In the VS Code terminal, run:
+Activate your virtual environment and run:
 
-```bash
-streamlit run app.py
+```powershell
+python -m streamlit run app.py
 ```
 
-Open the local address Streamlit shows, usually:
+Open the local address provided by Streamlit, usually:
 
-`http://localhost:8501`
+http://localhost:8501
 
-## 6. Demo flow
+## 6. Demo workflow
 
 ### Step 1: Upload a photograph
 
-- Upload an old family photograph in JPG or PNG format.
+- Upload an old family photograph.
 - Echoes displays the selected photograph.
 
 ### Step 2: Generate a memory question
 
 - Click **Ask me about this memory**.
 - DeepSeek Flash analyses the photograph.
-- Echoes generates one gentle question to encourage the user to share a memory.
+- Echoes generates one gentle question to encourage the user to share a personal memory.
 
 ### Step 3: Record a memory
 
 - Use the browser microphone to record a spoken response.
+- Listen to the recording.
 - Click **Transcribe my recording**.
 
-### Step 4: Transcribe and prepare the story
+### Step 4: Transcribe the recording
 
-- DeepSeek ASR converts the recording into text.
-- Review the transcription.
+- DeepSeek ASR converts the spoken response into text.
+- Review the generated transcription.
+
+### Step 5: Prepare the story
+
 - Click **Prepare my story page**.
-- DeepSeek creates a lightly edited first-person memory.
+- DeepSeek transforms the transcript into a lightly edited first-person memory.
+- The story preserves the speaker's original meaning and details.
 
-### Step 5: Generate a cinematic video
+### Step 6: Generate a cinematic video
 
 - Click **Create my cinematic memory video**.
-- Runway generates a cinematic video based on the uploaded photograph.
-- The original voice recording is added as narration.
-- Preview the generated video and download the finished memory.
+- BytePlus Seedance 2.5 generates a cinematic video using the uploaded photograph.
+- FFmpeg combines the generated video with the original voice recording as narration.
+- Preview the finished video and download the MP4 file.
 
-### Step 6: Preserve the memory
+### Step 7: Preserve the memory
 
-The completed memory page brings together:
+The completed memory brings together:
 
 - The original family photograph.
 - The written memory.
@@ -145,24 +166,34 @@ The completed memory page brings together:
 | Streamlit | Interactive web application |
 | DeepSeek Flash | Photograph analysis and story generation |
 | DeepSeek ASR | Voice transcription |
-| Runway Gen-4.5 | Cinematic image-to-video generation |
-| Pillow | Image processing and resizing |
-| FFmpeg | Combining the generated video with voice narration |
+| OpenAI Python SDK | API communication with DeepSeek |
+| BytePlus ModelArk SDK | Communication with Seedance 2.5 |
+| Seedance 2.5 | Cinematic image-to-video generation |
+| FFmpeg | Combining generated video with original voice narration |
+| imageio-ffmpeg | Providing FFmpeg for video processing |
 | Requests | API communication and video retrieval |
 
 ## 8. Important notes
 
-- DeepSeek handles photograph questions, transcription and story writing.
-- Runway handles cinematic image-to-video generation.
-- The original voice recording is used as narration. Echoes does not clone or generate a new voice.
-- Runway video generation requires API credits. Generation time and availability depend on the Runway service.
-- The generated video is a short clip, not a complete reconstruction of the original event.
-- Echoes aims to preserve the original appearance of people in photographs, but AI-generated video may still introduce visual inconsistencies.
-- If the voice recording is longer than the generated video, the video is looped visually to match the narration duration.
-- DeepSeek ASR has audio-format and file-size requirements. Check its documentation: https://api-docs.deepseek.com/guides/asr/
-- The photograph and audio are sent to external AI services for processing. Obtain permission before uploading personal photographs or recording someone.
-- The prototype does not permanently save memories to a database. Refreshing or restarting the app may clear the session.
-- Keep a pre-recorded backup demo in case Wi-Fi or API access fails.
+- DeepSeek handles photograph questions, speech transcription and story generation.
+- BytePlus ModelArk handles cinematic image-to-video generation through Seedance 2.5.
+- The original voice recording is used as narration. Echoes does not clone the speaker's voice.
+- Video generation requires sufficient BytePlus credits and access to the selected model.
+- Video generation is asynchronous and may take several minutes.
+- The generated video is a short AI-generated interpretation of the photograph, not a complete reconstruction of the original event.
+- Although the prompt instructs Seedance to preserve the original appearance of people, AI-generated videos may still introduce visual inconsistencies.
+- If the voice recording is longer than the generated video, the video visuals can be looped to match the narration duration, depending on the FFmpeg implementation.
+- DeepSeek ASR has audio-format, duration and file-size requirements. Refer to: https://api-docs.deepseek.com/guides/asr/
+- Photographs and audio recordings are sent to external AI services for processing. Obtain permission before uploading personal photographs or recording someone.
+- The current prototype does not permanently save memories to a database. Refreshing or restarting the application may clear the session.
+- Keep a backup demonstration in case of internet connectivity or API issues.
+
+## 9. Future improvements
+
+- **Memory Library:** Allow users to save and revisit previously created memories.
+- **Family Sharing:** Allow families to share preserved memories with one another.
+- **Memory Timeline:** Organise family memories by year or event.
+- **Improved Video Personalisation:** Allow users to customise cinematic styles, video duration and narration settings.
 
 ---
 
