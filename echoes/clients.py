@@ -1,9 +1,8 @@
-"""DeepSeek and fal.ai client helpers."""
-
-import os
+"""DeepSeek and BytePlus Ark client helpers."""
 
 import streamlit as st
 from openai import OpenAI
+from arkruntime import Ark
 
 from .secrets import _secret
 
@@ -16,11 +15,15 @@ def get_deepseek_client():
     return OpenAI(api_key=api_key, base_url="https://api.deepseek.com")
 
 
-def get_fal_key():
-    api_key = _secret("FAL_KEY")
+def get_ark_client():
+    """Initialize and return the BytePlus Ark client (International)."""
+    api_key = _secret("ARK_API_KEY")
     if not api_key:
-        st.error("fal.ai API key not found. Add FAL_KEY to your secrets.")
+        st.error("BytePlus ARK_API_KEY not found. Add ARK_API_KEY to your secrets.")
         st.stop()
-    # fal_client requires the key to be set as an environment variable
-    os.environ["FAL_KEY"] = api_key
-    return api_key
+    
+    # 国际站专属 Base URL
+    return Ark(
+        api_key=api_key,
+        base_url="https://ark.ap-southeast.bytepluses.com/api/v3"
+    )

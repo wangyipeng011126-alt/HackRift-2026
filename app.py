@@ -1,17 +1,7 @@
-import base64
-import os
-import subprocess
-import tempfile
-import time
-from pathlib import Path
-
-import imageio_ffmpeg
-import requests
 import streamlit as st
 
 from echoes import state
 from echoes.ui import header, memory_page, photo_step, question_step, styles, transcript_step
-from arkruntime import Ark  # New SDK import
 
 st.set_page_config(
     page_title="Echoes: Your AI Memory Companion",

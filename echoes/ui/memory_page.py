@@ -3,7 +3,8 @@
 import streamlit as st
 
 from ..state import reset_memory_state
-from ..video import generate_video_with_fal, merge_video_with_narration
+# 1. 更新导入的函数名
+from ..video import generate_video_with_ark, merge_video_with_narration
 
 
 def render_memory_page() -> None:
@@ -35,14 +36,17 @@ def render_memory_page() -> None:
             mime="video/mp4",
         )
     else:
-        st.caption("fal.ai will turn the photograph into a short cinematic clip, using the original voice recording as narration.")
+        # 2. 更新文字提示，去掉 fal.ai 的字眼
+        st.caption("BytePlus ModelArk will turn the photograph into a short cinematic clip, using the original voice recording as narration.")
         if st.button("Create my cinematic memory video"):
             if not (st.session_state.photo_bytes and st.session_state.audio_bytes):
                 st.error("A photograph and a voice recording are required to make the video.")
             else:
-                with st.spinner("Creating a cinematic memory with fal.ai… this can take a minute."):
+                # 3. 更新 spinner 文字
+                with st.spinner("Creating a cinematic memory with ByteDance-Seedance-1.0-pro… this can take a minute."):
                     try:
-                        raw_video = generate_video_with_fal(
+                        # 4. 调用更新后的 Ark 函数
+                        raw_video = generate_video_with_ark(
                             st.session_state.photo_bytes,
                             st.session_state.photo_type or "image/jpeg",
                         )
