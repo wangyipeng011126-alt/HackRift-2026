@@ -1,6 +1,11 @@
 import base64
 import os
+import subprocess
+import tempfile
+from pathlib import Path
 
+import fal_client
+import imageio_ffmpeg
 import requests
 import streamlit as st
 from openai import OpenAI
@@ -40,65 +45,82 @@ p, label, div { font-family: 'DM Sans', sans-serif; }
 </style>
 """, unsafe_allow_html=True)
 
-def get_client():
-    """Create an OpenAI-compatible client pointed at DeepSeek."""
-    api_key = None
+# ---------- Config ----------
+SEEDANCE_PROMPT = (
+    "A gentle, cinematic slow-motion shot of this family photograph. "
+    "Warm nostalgic lighting, soft film grain, subtle parallax and depth. "
+    "Preserve the original appearance, faces and scene of the people in the photo. "
+    "Do not add new people, change identities, or alter the setting."
+)
+
+# ---------- Clients & Helpers ----------
+def _secret(name: str):
+    val = None
     try:
-        api_key = st.secrets.get("DEEPSEEK_API_KEY")
+        val = st.secrets.get(name)
     except Exception:
         pass
-    api_key = api_key or os.getenv("DEEPSEEK_API_KEY")
+    return val or os.getenv(name)
+
+def get_deepseek_client():
+    api_key = _secret("DEEPSEEK_API_KEY")
     if not api_key:
-        st.error("DeepSeek API key not found. Add DEEPSEEK_API_KEY to your environment or Streamlit secrets.")
-        st.info("See the README for setup instructions. Do not paste your API key into this chat or commit it to Git.")
+        st.error("DeepSeek API key not found. Add DEEPSEEK_API_KEY to your secrets.")
         st.stop()
     return OpenAI(api_key=api_key, base_url="https://api.deepseek.com")
+
+def get_fal_key():
+    api_key = _secret("FAL_KEY")
+    if not api_key:
+        st.error("fal.ai API key not found. Add FAL_KEY to your secrets.")
+        st.stop()
+    # fal_client requires the key to be set as an environment variable
+    os.environ["FAL_KEY"] = api_key
+    return api_key
 
 def image_to_data_url(image_bytes: bytes, mime_type: str) -> str:
     encoded = base64.b64encode(image_bytes).decode("utf-8")
     return f"data:{mime_type};base64,{encoded}"
 
+def audio_extension(audio_type: str | None) -> str:
+    t = (audio_type or "").lower()
+    if "wav" in t:   return "wav"
+    if "ogg" in t or "opus" in t: return "ogg"
+    if "mp3" in t or "mpeg" in t: return "mp3"
+    if "mp4" in t or "m4a" in t:  return "m4a"
+    return "wav"
+
+# ---------- DeepSeek Functions ----------
 def generate_memory_question(client, image_bytes: bytes, mime_type: str) -> str:
     data_url = image_to_data_url(image_bytes, mime_type)
     response = client.chat.completions.create(
         model="deepseek-flash",
         temperature=0.7,
         messages=[
-            {
-                "role": "system",
-                "content": (
-                    "You are a warm, patient and curious grandchild helping an older adult "
-                    "share a memory. Look carefully at the photograph, but do not assume you "
-                    "know the people, place, date, relationships, or events shown. Ask exactly "
-                    "ONE open-ended, specific, gentle question that could spark a happy or "
-                    "meaningful memory. Keep it under 2 sentences. Do not say 'In this photo'. "
-                    "Do not pressure the person to remember; it is okay if they do not remember."
-                ),
-            },
-            {
-                "role": "user",
-                "content": [
-                    {"type": "text", "text": "Please suggest one thoughtful question about this photograph."},
-                    {"type": "image_url", "image_url": {"url": data_url, "detail": "high"}},
-                ],
-            },
+            {"role": "system", "content": (
+                "You are a warm, patient and curious grandchild helping an older adult "
+                "share a memory. Look carefully at the photograph, but do not assume you "
+                "know the people, place, date, relationships, or events shown. Ask exactly "
+                "ONE open-ended, specific, gentle question that could spark a happy or "
+                "meaningful memory. Keep it under 2 sentences. Do not say 'In this photo'. "
+                "Do not pressure the person to remember; it is okay if they do not remember."
+            )},
+            {"role": "user", "content": [
+                {"type": "text", "text": "Please suggest one thoughtful question about this photograph."},
+                {"type": "image_url", "image_url": {"url": data_url, "detail": "high"}},
+            ]},
         ],
     )
     return response.choices[0].message.content.strip()
 
 def transcribe_audio(audio_file) -> str:
-    """Send a WAV or Ogg Opus recording to DeepSeek's speech-to-text API."""
-    api_key = None
-    try:
-        api_key = st.secrets.get("DEEPSEEK_API_KEY")
-    except Exception:
-        pass
-    api_key = api_key or os.getenv("DEEPSEEK_API_KEY")
+    api_key = _secret("DEEPSEEK_API_KEY")
     if not api_key:
-        raise RuntimeError("DeepSeek API key not found. Please check your setup.")
-
+        raise RuntimeError("DeepSeek API key not found.")
+    
     audio_bytes = audio_file.getvalue()
     filename = audio_file.name or "recording.wav"
+    
     response = requests.post(
         "https://api.deepseek.com/v1/tools/asr",
         headers={"Authorization": f"Bearer {api_key}"},
@@ -108,7 +130,7 @@ def transcribe_audio(audio_file) -> str:
     if not response.ok:
         raise RuntimeError(
             f"DeepSeek transcription failed ({response.status_code}): {response.text}. "
-            "DeepSeek ASR requires a 16-bit PCM WAV or Ogg Opus file, up to 120 seconds and 8 MB."
+            "Requires 16-bit PCM WAV or Ogg Opus, max 120s and 8MB."
         )
     return response.json()["text"].strip()
 
@@ -117,31 +139,80 @@ def polish_story(client, transcript: str) -> str:
         model="deepseek-flash",
         temperature=0.3,
         messages=[
-            {
-                "role": "system",
-                "content": (
-                    "Turn the transcript into a short, warm first-person memory for a family "
-                    "album. Preserve the speaker's meaning, details, uncertainty and voice. "
-                    "Do not invent names, dates, places, relationships, events or emotions. "
-                    "If the transcript is already clear, make only light edits. Return only "
-                    "the story, in 1-3 short paragraphs."
-                ),
-            },
+            {"role": "system", "content": (
+                "Turn the transcript into a short, warm first-person memory for a family "
+                "album. Preserve the speaker's meaning, details, uncertainty and voice. "
+                "Do not invent names, dates, places, relationships, events or emotions. "
+                "If the transcript is already clear, make only light edits. Return only "
+                "the story, in 1-3 short paragraphs."
+            )},
             {"role": "user", "content": transcript},
         ],
     )
     return response.choices[0].message.content.strip()
 
-# ---------- Session state ----------
+# ---------- fal.ai Video Generation ----------
+def generate_video_with_fal(image_bytes: bytes, mime_type: str) -> bytes:
+    get_fal_key() # Ensures FAL_KEY is in os.environ
+    data_url = image_to_data_url(image_bytes, mime_type)
+
+    # Using the Seedance 2.5 Image-to-Video endpoint on fal.ai
+    result = fal_client.subscribe(
+        "bytedance/seedance-2.5/image-to-video",
+        arguments={
+            "image_url": data_url,
+            "prompt": SEEDANCE_PROMPT,
+            "duration": 5,
+            "resolution": "720p",
+        },
+        with_logs=True, # Prints progress to the terminal
+    )
+
+    video_url = result["video"]["url"]
+    video_resp = requests.get(video_url, timeout=180)
+    video_resp.raise_for_status()
+    return video_resp.content
+
+# ---------- FFmpeg Narration Merge ----------
+def merge_video_with_narration(video_bytes: bytes, audio_bytes: bytes, audio_type: str | None) -> bytes:
+    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    ext = audio_extension(audio_type)
+    
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp = Path(tmpdir)
+        video_path  = tmp / "fal_video.mp4"
+        audio_path  = tmp / f"narration.{ext}"
+        output_path = tmp / "echoes_memory.mp4"
+        
+        video_path.write_bytes(video_bytes)
+        audio_path.write_bytes(audio_bytes)
+
+        cmd = [
+            ffmpeg_exe, "-y",
+            "-stream_loop", "-1",       # Loops video if audio is longer
+            "-i", str(video_path),
+            "-i", str(audio_path),
+            "-map", "0:v:0",
+            "-map", "1:a:0",
+            "-c:v", "libx264",
+            "-preset", "medium",
+            "-pix_fmt", "yuv420p",
+            "-c:a", "aac",
+            "-b:a", "192k",
+            "-shortest",                # Stop at the end of the audio
+            "-movflags", "+faststart",
+            str(output_path),
+        ]
+        proc = subprocess.run(cmd, capture_output=True, text=True)
+        if proc.returncode != 0:
+            raise RuntimeError(f"FFmpeg merge failed: {proc.stderr[-600:]}")
+        return output_path.read_bytes()
+
+# ---------- Session State ----------
 for key, default in {
-    "photo_bytes": None,
-    "photo_type": None,
-    "photo_name": None,
-    "question": None,
-    "audio_bytes": None,
-    "audio_type": None,
-    "transcript": None,
-    "story": None,
+    "photo_bytes": None, "photo_type": None, "photo_name": None,
+    "question": None, "audio_bytes": None, "audio_type": None,
+    "transcript": None, "story": None, "video_bytes": None,
     "show_story": False,
 }.items():
     if key not in st.session_state:
@@ -153,29 +224,69 @@ st.markdown("# Echoes")
 st.markdown("### Every photo holds a story. Every voice deserves to be remembered.")
 st.markdown("<p class='small-note'>A gentle AI companion for preserving family memories.</p></div>", unsafe_allow_html=True)
 
+# ---------- Final Memory Page ----------
 if st.session_state.show_story:
     st.markdown("---")
     st.markdown("## A memory to keep")
+
     if st.session_state.photo_bytes:
         st.markdown("<div class='polaroid'>", unsafe_allow_html=True)
         st.image(st.session_state.photo_bytes, use_container_width=True)
         st.markdown("</div>", unsafe_allow_html=True)
+
     st.write("")
     st.markdown("### A story in their own words")
     st.markdown("<div class='echoes-card'>", unsafe_allow_html=True)
     st.write(st.session_state.story or st.session_state.transcript)
     st.markdown("</div>", unsafe_allow_html=True)
+
     if st.session_state.audio_bytes:
         st.markdown("### Hear the memory")
         st.audio(st.session_state.audio_bytes, format=st.session_state.audio_type)
+
+    st.markdown("### A cinematic memory")
+    if st.session_state.video_bytes:
+        st.video(st.session_state.video_bytes)
+        st.download_button(
+            "Download the memory video",
+            data=st.session_state.video_bytes,
+            file_name="echoes_memory.mp4",
+            mime="video/mp4",
+        )
+    else:
+        st.caption("fal.ai will turn the photograph into a short cinematic clip, using the original voice recording as narration.")
+        if st.button("Create my cinematic memory video"):
+            if not (st.session_state.photo_bytes and st.session_state.audio_bytes):
+                st.error("A photograph and a voice recording are required to make the video.")
+            else:
+                with st.spinner("Creating a cinematic memory with fal.ai… this can take a minute."):
+                    try:
+                        raw_video = generate_video_with_fal(
+                            st.session_state.photo_bytes,
+                            st.session_state.photo_type or "image/jpeg",
+                        )
+                        merged = merge_video_with_narration(
+                            raw_video,
+                            st.session_state.audio_bytes,
+                            st.session_state.audio_type,
+                        )
+                        st.session_state.video_bytes = merged
+                        st.rerun()
+                    except Exception as exc:
+                        st.error(f"Could not create the video: {exc}")
+
     st.caption("Made with Echoes. The original voice recording is kept alongside the written story.")
+    
     if st.button("Create another memory"):
-        for key in ["photo_bytes", "photo_type", "photo_name", "question", "audio_bytes",
-                    "audio_type", "transcript", "story", "show_story"]:
-            st.session_state[key] = False if key == "show_story" else None
+        for key in ["photo_bytes", "photo_type", "photo_name", "question",
+                    "audio_bytes", "audio_type", "transcript", "story",
+                    "video_bytes"]:
+            st.session_state[key] = None
+        st.session_state.show_story = False
         st.rerun()
     st.stop()
 
+# ---------- Step 1: Photograph ----------
 st.markdown("---")
 st.markdown("## 1. Choose a photograph")
 uploaded_photo = st.file_uploader("Upload an old family photo", type=["jpg", "jpeg", "png"])
@@ -189,16 +300,18 @@ if uploaded_photo:
     st.image(photo_bytes, caption="Your chosen photograph", use_container_width=True)
 
     if st.button("Ask me about this memory"):
-        client = get_client()
+        client = get_deepseek_client()
         with st.spinner("Taking a thoughtful look at your photograph..."):
             try:
                 st.session_state.question = generate_memory_question(client, photo_bytes, mime_type)
                 st.session_state.transcript = None
                 st.session_state.story = None
+                st.session_state.video_bytes = None
                 st.session_state.show_story = False
             except Exception as exc:
                 st.error(f"Could not generate a question: {exc}")
 
+# ---------- Step 2/3: Question + Recording ----------
 if st.session_state.question:
     st.markdown("## 2. Let's talk about it")
     st.markdown(f"<div class='echoes-question'>{st.session_state.question}</div>", unsafe_allow_html=True)
@@ -212,20 +325,23 @@ if st.session_state.question:
         st.audio(st.session_state.audio_bytes, format=st.session_state.audio_type)
 
         if st.button("Transcribe my recording"):
-            client = get_client()
+            client = get_deepseek_client()
             with st.spinner("Listening to your memory..."):
                 try:
                     st.session_state.transcript = transcribe_audio(recording)
                     st.session_state.story = None
+                    st.session_state.video_bytes = None
                 except Exception as exc:
                     st.error(f"Could not transcribe the recording: {exc}")
 
+# ---------- Step 4: Transcript + Story ----------
 if st.session_state.transcript:
     st.markdown("## 3. Your memory, written down")
     st.write(st.session_state.transcript)
     st.caption("Please check the transcription. You can keep the original wording or create a lightly edited story page.")
+    
     if st.button("Prepare my story page"):
-        client = get_client()
+        client = get_deepseek_client()
         with st.spinner("Preparing your memory page..."):
             try:
                 st.session_state.story = polish_story(client, st.session_state.transcript)

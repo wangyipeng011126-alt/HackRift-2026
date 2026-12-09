@@ -2,13 +2,14 @@ import base64
 import os
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
-import fal_client
 import imageio_ffmpeg
 import requests
 import streamlit as st
 from openai import OpenAI
+from arkruntime import Ark  # New SDK import
 
 st.set_page_config(
     page_title="Echoes: Your AI Memory Companion",
@@ -69,14 +70,17 @@ def get_deepseek_client():
         st.stop()
     return OpenAI(api_key=api_key, base_url="https://api.deepseek.com")
 
-def get_fal_key():
-    api_key = _secret("FAL_KEY")
+def get_ark_client():
+    """Initialize and return the BytePlus Ark client."""
+    api_key = _secret("ARK_API_KEY")
     if not api_key:
-        st.error("fal.ai API key not found. Add FAL_KEY to your secrets.")
+        st.error("BytePlus ARK_API_KEY not found. Add ARK_API_KEY to your secrets.")
         st.stop()
-    # fal_client requires the key to be set as an environment variable
-    os.environ["FAL_KEY"] = api_key
-    return api_key
+    # Initialize with the international BytePlus endpoint
+    return Ark(
+        api_key=api_key,
+        base_url="https://ark.ap-southeast.bytepluses.com/api/v3"[reference:2]
+    )
 
 def image_to_data_url(image_bytes: bytes, mime_type: str) -> str:
     encoded = base64.b64encode(image_bytes).decode("utf-8")
@@ -90,7 +94,7 @@ def audio_extension(audio_type: str | None) -> str:
     if "mp4" in t or "m4a" in t:  return "m4a"
     return "wav"
 
-# ---------- DeepSeek Functions ----------
+# ---------- DeepSeek Functions (Unchanged) ----------
 def generate_memory_question(client, image_bytes: bytes, mime_type: str) -> str:
     data_url = image_to_data_url(image_bytes, mime_type)
     response = client.chat.completions.create(
@@ -151,36 +155,58 @@ def polish_story(client, transcript: str) -> str:
     )
     return response.choices[0].message.content.strip()
 
-# ---------- fal.ai Video Generation ----------
-def generate_video_with_fal(image_bytes: bytes, mime_type: str) -> bytes:
-    get_fal_key() # Ensures FAL_KEY is in os.environ
+# ---------- BytePlus Ark Video Generation (New) ----------
+def generate_video_with_ark(image_bytes: bytes, mime_type: str) -> bytes:
+    """
+    Generate a video using ByteDance-Seedance-1.0-pro via BytePlus ModelArk.
+    This is an asynchronous process: create task -> poll -> download.
+    """
+    client = get_ark_client()
     data_url = image_to_data_url(image_bytes, mime_type)
 
-    # Using the Seedance 2.5 Image-to-Video endpoint on fal.ai
-    result = fal_client.subscribe(
-        "bytedance/seedance-2.5/image-to-video",
-        arguments={
-            "image_url": data_url,
-            "prompt": SEEDANCE_PROMPT,
-            "duration": 5,
-            "resolution": "720p",
-        },
-        with_logs=True, # Prints progress to the terminal
-    )
+    # The model ID for Seedance 1.0 Pro
+    model_id = "seedance-1-0-pro-250528"[reference:3]
 
-    video_url = result["video"]["url"]
+    # 1. Create the video generation task
+    create_result = client.content_generation.tasks.create(
+        model=model_id,
+        content=[
+            {"type": "text", "text": SEEDANCE_PROMPT},
+            {
+                "type": "image_url",
+                "image_url": {"url": data_url},
+            },
+        ],
+    )
+    task_id = create_result.id
+
+    # 2. Poll the task status until it succeeds or fails
+    while True:
+        get_result = client.content_generation.tasks.get(task_id=task_id)
+        status = get_result.status
+
+        if status == "succeeded":
+            video_url = get_result.content.video_url
+            break
+        elif status == "failed":
+            error_msg = getattr(get_result, 'error', 'Unknown error')
+            raise RuntimeError(f"Ark video generation failed: {error_msg}")
+        else:
+            time.sleep(5)  # Wait 5 seconds before checking again[reference:4]
+
+    # 3. Download the generated video
     video_resp = requests.get(video_url, timeout=180)
     video_resp.raise_for_status()
     return video_resp.content
 
-# ---------- FFmpeg Narration Merge ----------
+# ---------- FFmpeg Narration Merge (Unchanged) ----------
 def merge_video_with_narration(video_bytes: bytes, audio_bytes: bytes, audio_type: str | None) -> bytes:
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
     ext = audio_extension(audio_type)
     
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = Path(tmpdir)
-        video_path  = tmp / "fal_video.mp4"
+        video_path  = tmp / "ark_video.mp4"
         audio_path  = tmp / f"narration.{ext}"
         output_path = tmp / "echoes_memory.mp4"
         
@@ -189,7 +215,7 @@ def merge_video_with_narration(video_bytes: bytes, audio_bytes: bytes, audio_typ
 
         cmd = [
             ffmpeg_exe, "-y",
-            "-stream_loop", "-1",       # Loops video if audio is longer
+            "-stream_loop", "-1",
             "-i", str(video_path),
             "-i", str(audio_path),
             "-map", "0:v:0",
@@ -199,7 +225,7 @@ def merge_video_with_narration(video_bytes: bytes, audio_bytes: bytes, audio_typ
             "-pix_fmt", "yuv420p",
             "-c:a", "aac",
             "-b:a", "192k",
-            "-shortest",                # Stop at the end of the audio
+            "-shortest",
             "-movflags", "+faststart",
             str(output_path),
         ]
@@ -254,14 +280,14 @@ if st.session_state.show_story:
             mime="video/mp4",
         )
     else:
-        st.caption("fal.ai will turn the photograph into a short cinematic clip, using the original voice recording as narration.")
+        st.caption("BytePlus ModelArk will turn the photograph into a short cinematic clip, using the original voice recording as narration.")
         if st.button("Create my cinematic memory video"):
             if not (st.session_state.photo_bytes and st.session_state.audio_bytes):
                 st.error("A photograph and a voice recording are required to make the video.")
             else:
-                with st.spinner("Creating a cinematic memory with fal.ai… this can take a minute."):
+                with st.spinner("Creating a cinematic memory with ByteDance-Seedance-1.0-pro... this can take a minute."):
                     try:
-                        raw_video = generate_video_with_fal(
+                        raw_video = generate_video_with_ark(
                             st.session_state.photo_bytes,
                             st.session_state.photo_type or "image/jpeg",
                         )

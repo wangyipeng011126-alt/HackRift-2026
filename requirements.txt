@@ -2,5 +2,5 @@ streamlit>=1.40.0
 openai>=1.50.0
 pillow>=10.0.0
 requests>=2.32.0
-runwayml
 imageio-ffmpeg
+arkruntime
