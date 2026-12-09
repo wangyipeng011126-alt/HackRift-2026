@@ -4,3 +4,4 @@ pillow>=10.0.0
 requests>=2.32.0
 runwayml
 imageio-ffmpeg
+fal-client
