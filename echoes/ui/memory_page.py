@@ -1,9 +1,9 @@
 """Final memory page — shown after the story has been prepared."""
 
+import base64
 import streamlit as st
 
 from ..state import reset_memory_state
-# 1. 更新导入的函数名
 from ..video import generate_video_with_ark, merge_video_with_narration
 
 
@@ -11,21 +11,30 @@ def render_memory_page() -> None:
     st.markdown("---")
     st.markdown("## A memory to keep")
 
+    # 1. 渲染相框 (使用 Base64 确保 CSS 完美生效)
     if st.session_state.photo_bytes:
-        st.markdown("<div class='polaroid'>", unsafe_allow_html=True)
-        st.image(st.session_state.photo_bytes, use_container_width=True)
-        st.markdown("</div>", unsafe_allow_html=True)
+        b64_img = base64.b64encode(st.session_state.photo_bytes).decode("utf-8")
+        mime_type = st.session_state.photo_type or "image/jpeg"
+        
+        st.markdown(f"""
+            <div class='polaroid'>
+                <img src="data:{mime_type};base64,{b64_img}" />
+            </div>
+        """, unsafe_allow_html=True)
 
     st.write("")
     st.markdown("### A story in their own words")
-    st.markdown("<div class='echoes-card'>", unsafe_allow_html=True)
-    st.write(st.session_state.story or st.session_state.transcript)
-    st.markdown("</div>", unsafe_allow_html=True)
+    
+    # 2. 渲染故事卡片
+    story_text = st.session_state.story or st.session_state.transcript
+    st.markdown(f"<div class='echoes-card'>{story_text}</div>", unsafe_allow_html=True)
 
+    # 3. 播放原声
     if st.session_state.audio_bytes:
         st.markdown("### Hear the memory")
         st.audio(st.session_state.audio_bytes, format=st.session_state.audio_type)
 
+    # 4. 视频生成与展示
     st.markdown("### A cinematic memory")
     if st.session_state.video_bytes:
         st.video(st.session_state.video_bytes)
@@ -36,16 +45,13 @@ def render_memory_page() -> None:
             mime="video/mp4",
         )
     else:
-        # 2. 更新文字提示，去掉 fal.ai 的字眼
         st.caption("BytePlus ModelArk will turn the photograph into a short cinematic clip, using the original voice recording as narration.")
         if st.button("Create my cinematic memory video"):
             if not (st.session_state.photo_bytes and st.session_state.audio_bytes):
                 st.error("A photograph and a voice recording are required to make the video.")
             else:
-                # 3. 更新 spinner 文字
                 with st.spinner("Creating a cinematic memory with ByteDance-Seedance-1.0-pro… this can take a minute."):
                     try:
-                        # 4. 调用更新后的 Ark 函数
                         raw_video = generate_video_with_ark(
                             st.session_state.photo_bytes,
                             st.session_state.photo_type or "image/jpeg",
@@ -62,6 +68,7 @@ def render_memory_page() -> None:
 
     st.caption("Made with Echoes. The original voice recording is kept alongside the written story.")
 
+    # 5. 重置按钮
     if st.button("Create another memory"):
         reset_memory_state()
         st.rerun()
