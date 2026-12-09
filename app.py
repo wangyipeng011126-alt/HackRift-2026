@@ -1,7 +1,7 @@
 import streamlit as st
 
 from echoes import state
-from echoes.ui import header, memory_page, photo_step, question_step, styles, transcript_step
+from echoes.ui import header, memory_page, photo_step, progress, question_step, styles, transcript_step
 
 st.set_page_config(
     page_title="Echoes: Your AI Memory Companion",
@@ -12,6 +12,7 @@ st.set_page_config(
 state.init_session_state()
 styles.apply_styles()
 header.render_header()
+progress.render_steps()
 
 if st.session_state.show_story:
     memory_page.render_memory_page()
